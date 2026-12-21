@@ -67,7 +67,7 @@ Empirical latency and accuracy benchmark executed over the annotated evaluation 
 ## 📁 Repository Structure
 
 ```
-amazon-catalog-dedup/
+Catalog_Deduplication_and_Attribute_Normalization_Engine/
 ├── api/
 │   └── main.py                 # FastAPI service endpoints (/match, /normalize)
 ├── data/
@@ -90,8 +90,8 @@ amazon-catalog-dedup/
 
 ### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com/rachitpug24cs-creator/amazon-catalog-dedup.git
-cd amazon-catalog-dedup
+git clone https://github.com/rachitpug24cs-creator/Catalog_Deduplication_and_Attribute_Normalization_Engine.git
+cd Catalog_Deduplication_and_Attribute_Normalization_Engine
 
 python -m venv venv
 # On Windows:
