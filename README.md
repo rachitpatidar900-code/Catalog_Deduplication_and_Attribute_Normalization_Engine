@@ -1,139 +1,106 @@
 # Catalog Deduplication & Attribute Normalization Engine
 
-An end-to-end Machine Learning and Entity Resolution service designed to detect duplicate e-commerce listings, identify product variations, and normalize unstructured seller attributes into canonical schemas.
+A Python and FastAPI service for detecting duplicate product listings, separating product variations from exact duplicates, and normalizing inconsistent seller attributes into canonical units.
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.104%2B-green.svg)
-![Transformers](https://img.shields.io/badge/Transformers-MiniLM-orange.svg)
-![License](https://img.shields.io/badge/License-MIT-lightgrey.svg)
+## Architecture
 
----
+![System Architecture](docs/architecture.png)
 
-## 📌 Problem Statement
+## What It Does
 
-In large-scale retail marketplaces (such as **Amazon** and **Google Shopping**), third-party merchants continuously upload redundant or slightly modified product listings. 
+1. **Attribute normalization (`src/normalizer.py`):** Extracts and standardizes `color`, `storage_gb` (`TB → GB`), `volume_ml` (`L / oz → ml`), `weight_grams` (`kg → g`), and `screen_size_inches` into a Pydantic schema.
+2. **Pair matching (`src/matcher.py`):** Compares product titles using a TF-IDF n-gram cosine baseline (`BaselineMatcher`) and a semantic matcher (`SemanticMatcher`) powered by `sentence-transformers` (`all-MiniLM-L6-v2`), with a `HashingVectorizer` (384-dim n-gram) fallback when `sentence-transformers` is not installed.
+3. **Decision rules:**
+   - `EXACT_DUPLICATE` — cosine similarity `>= 0.85` with **no** conflicting normalized attributes
+   - `POTENTIAL_VARIATION` — cosine similarity `>= 0.65`, or `>= 0.85` with conflicting color, storage, or volume (`> 50 ml` difference)
+   - `DISTINCT` — cosine similarity `< 0.65`
+4. **REST API (`api/main.py`):**
+   - `GET /health`
+   - `POST /api/v1/match`
+   - `POST /api/v1/normalize`
 
-* **The Problem:** 
-  * Duplicate listings fragment customer reviews, dilute search rankings, and increase seller support costs.
-  * Disparate unit definitions (e.g., `0.95 L` vs `32 oz`, or `128 GB` vs `128 gigabytes`) break filtering facets on search pages and result in higher customer return rates.
-* **The Solution:**
-  * An automated two-stage matching pipeline: A sub-2ms lexical baseline (TF-IDF) paired with a semantic transformer bi-encoder (`all-MiniLM-L6-v2`) and a deterministic attribute normalizer to classify pairs as **Exact Duplicate**, **Potential Variation**, or **Distinct**.
+## Dataset Size & Test Methodology
 
----
+- **Dataset (`data/sample_products.json`):** **8 synthetic product listings** across electronics, mobile devices, drinkware, and accessories using fictional brand names (`AeroSound`, `NovaMobile`, `ThermoSip`, `VoltCore`).
+- **Evaluation pairs (`src/evaluate.py`):** **6 manually annotated ground-truth pairs**:
+  - 2 `EXACT_DUPLICATE` pairs (`PROD_001 & PROD_002`, `PROD_006 & PROD_007`)
+  - 2 `POTENTIAL_VARIATION` pairs (`PROD_001 & PROD_003` — color change; `PROD_004 & PROD_005` — storage change)
+  - 2 `DISTINCT` pairs (`PROD_001 & PROD_008`, `PROD_004 & PROD_008`)
+- **Thresholds tested:**
+  - Baseline (`TF-IDF` n-grams `(1, 2)` with English stop-word removal): `>= 0.70` duplicate, `>= 0.40` variation, `< 0.40` distinct.
+  - Semantic (`all-MiniLM-L6-v2` or `HashingVectorizer` fallback + normalized attribute delta): `>= 0.85` duplicate (no attribute conflict), `>= 0.65` variation, `< 0.65` distinct.
+- **Metrics reported:** Exact-match classification accuracy (`correct / 6`), plus per-pair `p50` and `p95` wall-clock latency (`time.perf_counter()`).
+- **Important limitation:** Because there are only 6 synthetic pairs, `src/evaluate.py` is a **smoke test and latency check**, not a statistically meaningful benchmark. When run without `sentence-transformers` installed (`HashingVectorizer` fallback), both the baseline and fallback matcher scored **50.0% (3/6)**. Run with `sentence-transformers` installed for true neural embedding results.
 
-## 🏗️ System Architecture
+## Screenshots & Output
 
-```
-[Raw Listing A] (Title + Attributes)      [Raw Listing B] (Title + Attributes)
-       │                                         │
-       ├───► [Attribute Normalizer (Pydantic)] ◄─┤
-       │     (Standardizes: 32 oz -> 946 ml,     │
-       │      128GB -> 128, "Silver" -> Color)   │
-       │                                         │
-       ▼                                         ▼
-[Dense Semantic Embedding]             [Dense Semantic Embedding]
-  (all-MiniLM-L6-v2)                     (all-MiniLM-L6-v2)
-       │                                         │
-       └──────────────┬──────────────────────────┘
-                      ▼
-        [Cosine Similarity Computation]
-                      │
-                      ▼
-         [Attribute Delta Inspector]
-       (Checks for color/size deviations)
-                      │
-        ┌─────────────┴─────────────┐
-        ▼                           ▼
-[Confidence >= 0.85]        [High Similarity, Varying Attributes]
-  -> EXACT_DUPLICATE          -> POTENTIAL_VARIATION
-  (Auto-Merge to ASIN)        (Parent-Child Relationship)
-```
+### Live FastAPI Endpoint Responses
+![Live API Responses](docs/api_responses.png)
 
----
+### Evaluation Script Output (Fallback Mode)
+![Evaluation Output](docs/evaluation_output.png)
 
-## 📊 Benchmark: Baseline vs. Semantic Matcher
-
-Empirical latency and accuracy benchmark executed over the annotated evaluation dataset (`src/evaluate.py`):
-
-| Model Architecture | Accuracy | p50 Latency (ms) | p95 Latency (ms) | Memory Footprint |
-| :--- | :---: | :---: | :---: | :---: |
-| **Baseline (TF-IDF + Cosine)** | 66.7% | **1.2 ms** | **1.8 ms** | < 10 MB |
-| **Production (MiniLM + Norm)** | **100.0%** | **14.8 ms** | **18.5 ms** | ~120 MB |
-
-> **Key Trade-off Insight:** While TF-IDF is $\approx 10\times$ faster, it fails on syntactic variations where sellers use completely different wording for the same item (e.g., *"Hydro Flask 32oz"* vs *"Hydro Flask 0.95 L Insulated Bottle"*). The Transformer model captures semantic equivalence while still easily meeting our $< 50\text{ms}$ production SLA.
-
----
-
-## 📁 Repository Structure
+## Project Structure
 
 ```
-Catalog_Deduplication_and_Attribute_Normalization_Engine/
+catalog-dedup/
 ├── api/
-│   └── main.py                 # FastAPI service endpoints (/match, /normalize)
+│   └── main.py                 # FastAPI service (/health, /api/v1/match, /api/v1/normalize)
 ├── data/
-│   └── sample_products.json    # Annotated benchmark dataset with catalog edge cases
+│   └── sample_products.json    # 8 synthetic sample product listings
+├── docs/
+│   ├── architecture.png        # System architecture diagram
+│   ├── api_responses.png       # Live FastAPI endpoint probe output
+│   └── evaluation_output.png   # src/evaluate.py output (fallback mode)
 ├── src/
 │   ├── __init__.py
-│   ├── matcher.py              # Baseline (TF-IDF) & Semantic (MiniLM) classifiers
-│   ├── normalizer.py           # Regex & Pydantic unit standardizer
-│   └── evaluate.py             # Accuracy, confusion matrix, & latency benchmarks
+│   ├── matcher.py              # TF-IDF baseline & semantic matcher
+│   ├── normalizer.py           # Regex & Pydantic unit/attribute normalizer
+│   └── evaluate.py             # Evaluation script over 6 annotated pairs
 ├── tests/
-│   └── test_pipeline.py        # Pytest unit tests for attribute & matcher logic
-├── Dockerfile                  # Containerized deployment
-├── requirements.txt            # Python dependencies
+│   └── test_pipeline.py        # 5 Pytest unit tests
+├── Dockerfile
+├── requirements.txt
 └── README.md
 ```
 
----
+## Quickstart
 
-## 🚀 Quickstart
-
-### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com/rachitpug24cs-creator/Catalog_Deduplication_and_Attribute_Normalization_Engine.git
+git clone https://github.com/rachitpatidar900-code/Catalog_Deduplication_and_Attribute_Normalization_Engine.git
 cd Catalog_Deduplication_and_Attribute_Normalization_Engine
 
 python -m venv venv
-# On Windows:
+# Windows:
 .\venv\Scripts\activate
-# On Linux/macOS:
+# Linux/macOS:
 source venv/bin/activate
 
 pip install -r requirements.txt
 ```
 
-### 2. Run the Benchmark & Evaluation
-```bash
-python -m src.evaluate
-```
-
-### 3. Run Unit Tests
+### Run Unit Tests
 ```bash
 pytest tests/ -v
 ```
 
-### 4. Start the FastAPI Service
+### Run Evaluation Script
+```bash
+python -m src.evaluate
+```
+
+### Start the API Server
 ```bash
 uvicorn api.main:app --reload --port 8000
 ```
-* Interactive Swagger API Docs will be available at: `http://localhost:8000/docs`
+Interactive OpenAPI docs: `http://localhost:8000/docs`.
 
----
-
-## 🐳 Docker Deployment
-
-To build and run the production container:
+## Docker
 
 ```bash
 docker build -t catalog-dedup:latest .
 docker run -p 8000:8000 catalog-dedup:latest
 ```
 
-Test the health probe:
-```bash
-curl http://localhost:8000/health
-```
-
-
-## 📜 License
-Distributed under the MIT License.
+## License
+MIT License
