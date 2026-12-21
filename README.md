@@ -1,4 +1,4 @@
-# Amazon Catalog Deduplication & Attribute Normalization Engine
+# Catalog Deduplication & Attribute Normalization Engine
 
 An end-to-end Machine Learning and Entity Resolution service designed to detect duplicate e-commerce listings, identify product variations, and normalize unstructured seller attributes into canonical schemas.
 
