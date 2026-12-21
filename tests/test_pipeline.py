@@ -37,23 +37,23 @@ def test_storage_normalization(normalizer):
 
 
 def test_color_extraction(normalizer):
-    attr = normalizer.normalize({}, title="Apple iPhone 15 Pro (128 GB) - Natural Titanium")
+    attr = normalizer.normalize({}, title="NovaPhone 15 Pro (128 GB) - Natural Titanium")
     assert attr.color == "Natural Titanium"
 
 
 def test_baseline_matcher_identical(baseline_matcher):
-    title = "Sony WH-1000XM5 Wireless Headphones"
+    title = "AeroSound X5 Wireless Headphones"
     sim = baseline_matcher.compute_similarity(title, title)
     assert sim >= 0.99
 
 
 def test_semantic_matcher_variation_detection(semantic_matcher):
     item_black = {
-        "title": "Sony WH-1000XM5 Headphones - Black",
+        "title": "AeroSound X5 Headphones - Black",
         "raw_attributes": {"color": "Black"}
     }
     item_silver = {
-        "title": "Sony WH-1000XM5 Headphones - Silver",
+        "title": "AeroSound X5 Headphones - Silver",
         "raw_attributes": {"color": "Silver"}
     }
 
