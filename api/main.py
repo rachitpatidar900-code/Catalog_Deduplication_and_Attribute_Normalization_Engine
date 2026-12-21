@@ -7,19 +7,18 @@ from src.matcher import SemanticMatcher, MatchDecision
 from src.normalizer import AttributeNormalizer, NormalizedAttributes
 
 app = FastAPI(
-    title="Amazon Catalog Deduplication & Attribute Normalization Service",
-    description="High-throughput API for resolving duplicate listings and standardizing e-commerce catalog attributes.",
+    title="Catalog Deduplication & Attribute Normalization Service",
+    description="API for detecting duplicate product listings, identifying variations, and normalizing catalog attributes.",
     version="1.0.0"
 )
 
-# Instantiate models at service startup
 matcher = SemanticMatcher()
 normalizer = AttributeNormalizer()
 
 
 class ProductItem(BaseModel):
-    title: str = Field(..., example="Sony WH-1000XM5 Wireless Noise Canceling Headphones - Black")
-    brand: Optional[str] = Field(None, example="Sony")
+    title: str = Field(..., example="AeroSound X5 Wireless Noise Canceling Headphones - Black")
+    brand: Optional[str] = Field(None, example="AeroSound")
     category: Optional[str] = Field(None, example="Electronics")
     raw_attributes: Dict[str, Any] = Field(default_factory=dict, example={"battery_life": "30 hours", "weight": "250g"})
 
@@ -39,7 +38,7 @@ class MatchResponse(BaseModel):
 
 
 class NormalizeRequest(BaseModel):
-    title: str = Field(..., example="Hydro Flask 32oz Wide Mouth Bottle - Black")
+    title: str = Field(..., example="ThermoSip 32oz Wide Mouth Bottle - Black")
     raw_attributes: Dict[str, Any] = Field(default_factory=dict, example={"capacity": "0.95 L", "color": "black"})
 
 
