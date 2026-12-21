@@ -1,24 +1,20 @@
-import re
 import numpy as np
 from enum import Enum
-from typing import Dict, Any, Tuple, Optional
-from sklearn.feature_extraction.text import TfidfVectorizer
+from typing import Dict, Any, Tuple
+from sklearn.feature_extraction.text import TfidfVectorizer, HashingVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from src.normalizer import AttributeNormalizer, NormalizedAttributes
+from src.normalizer import AttributeNormalizer
 
 
 class MatchDecision(str, Enum):
-    EXACT_DUPLICATE = "EXACT_DUPLICATE"      # Auto-merge candidate (same item, redundant listing)
-    POTENTIAL_VARIATION = "POTENTIAL_VARIATION"  # Parent-child relation (e.g., different color/size)
-    DISTINCT = "DISTINCT"                    # Standalone different product
+    EXACT_DUPLICATE = "EXACT_DUPLICATE"          # Same item, redundant listing
+    POTENTIAL_VARIATION = "POTENTIAL_VARIATION"  # Parent-child relation (different color/size)
+    DISTINCT = "DISTINCT"                        # Separate product
 
 
 class BaselineMatcher:
-    """
-    Empirical Baseline: TF-IDF n-gram vectorizer with cosine similarity.
-    Provides sub-2ms matching as a benchmark before heavy neural embeddings.
-    """
+    """Lexical baseline using TF-IDF n-grams and cosine similarity."""
 
     def __init__(self):
         self.vectorizer = TfidfVectorizer(
@@ -42,8 +38,9 @@ class BaselineMatcher:
 
 class SemanticMatcher:
     """
-    Production Matcher: Uses SentenceTransformer bi-encoder representations
-    combined with structured attribute divergence checks.
+    Two-signal matcher combining SentenceTransformer embeddings (all-MiniLM-L6-v2)
+    with normalized attribute comparison to separate duplicates from variations.
+    Falls back to HashingVectorizer n-gram vectors when sentence-transformers is absent.
     """
 
     def __init__(self, model_name: str = "all-MiniLM-L6-v2"):
@@ -58,14 +55,11 @@ class SemanticMatcher:
                 from sentence_transformers import SentenceTransformer
                 self._model = SentenceTransformer(self.model_name)
             except ImportError:
-                # Graceful fallback for lightweight testing environments
-                self._model = "FALLBACK_TFIDF"
+                self._model = "FALLBACK_HASHING"
         return self._model
 
     def get_embedding(self, text: str) -> np.ndarray:
-        if self.model == "FALLBACK_TFIDF":
-            # Deterministic character & word n-gram projection when sentence_transformers is not installed
-            from sklearn.feature_extraction.text import HashingVectorizer
+        if self.model == "FALLBACK_HASHING":
             hv = HashingVectorizer(n_features=384, alternate_sign=False, ngram_range=(1, 3))
             sparse_vec = hv.transform([text.lower()]).toarray()[0]
             norm = np.linalg.norm(sparse_vec)
@@ -86,19 +80,14 @@ class SemanticMatcher:
         sim_threshold_duplicate: float = 0.85,
         sim_threshold_variation: float = 0.65
     ) -> Tuple[MatchDecision, float, Dict[str, Any]]:
-        """
-        Classifies product relationship based on semantic similarity + attribute delta.
-        """
         title_a = item_a.get("title", "")
         title_b = item_b.get("title", "")
 
         similarity = self.compute_similarity(title_a, title_b)
 
-        # Extract normalized attributes to detect variations
         attr_a = self.normalizer.normalize(item_a.get("raw_attributes", {}), title=title_a)
         attr_b = self.normalizer.normalize(item_b.get("raw_attributes", {}), title=title_b)
 
-        # Detect variation signals (e.g. different colors or storage)
         varying_features = []
         if attr_a.color and attr_b.color and attr_a.color != attr_b.color:
             varying_features.append(f"color: {attr_a.color} vs {attr_b.color}")
@@ -109,7 +98,6 @@ class SemanticMatcher:
         if attr_a.volume_ml and attr_b.volume_ml and abs(attr_a.volume_ml - attr_b.volume_ml) > 50:
             varying_features.append(f"volume: {attr_a.volume_ml}ml vs {attr_b.volume_ml}ml")
 
-        # Decision Logic
         if similarity >= sim_threshold_duplicate and not varying_features:
             decision = MatchDecision.EXACT_DUPLICATE
         elif similarity >= sim_threshold_variation or (similarity >= sim_threshold_duplicate and varying_features):
