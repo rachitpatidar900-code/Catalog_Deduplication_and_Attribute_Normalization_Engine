@@ -134,20 +134,6 @@ Test the health probe:
 curl http://localhost:8000/health
 ```
 
----
-
-## 💬 Interview Discussion Points
-
-When discussing this project in an interview, focus on **engineering trade-offs** and **business impact**:
-
-1. **Why not just use an LLM (like GPT-4) for everything?**
-   * *Answer:* Running GPT-4 for millions of daily catalog uploads would incur high dollar costs and latencies $> 1000\text{ms}$. By combining a lightweight SentenceTransformer (`all-MiniLM-L6-v2`) with deterministic regex/Pydantic rules, we achieve sub-20ms inference latency on standard CPU instances at negligible cost.
-2. **How does the system distinguish a Duplicate from a Variation?**
-   * *Answer:* High embedding similarity ($> 0.85$) indicates relatedness, but we run an explicit *Attribute Delta Inspector*. If two listings have high semantic similarity but have conflicting normalized colors or storage capacities, the system correctly classifies them as a `POTENTIAL_VARIATION` (e.g., iPhone 15 Pro 128GB vs 256GB) rather than erroneously auto-merging them.
-3. **How does the system handle high-volume catalog search?**
-   * *Answer:* In a full production cluster, this pipeline acts as the **Stage 2 Re-ranker / Classifier**. Stage 1 candidate generation would query an Approximate Nearest Neighbor (ANN) index (e.g., Milvus or Qdrant) with HNSW to retrieve the top-20 candidates in $< 10\text{ms}$ before passing pairs to this classifier.
-
----
 
 ## 📜 License
 Distributed under the MIT License.
